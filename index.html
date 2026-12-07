@@ -1,0 +1,207 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>Banco de tomas</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Roboto:wght@400;500;700&display=swap" rel="stylesheet">
+<style>
+  :root{--bg:#f8f7f5;--card:#fff;--hover:#f5f4f2;--borde:#e4e2de;--borde2:#d6d3ce;--tx:#202124;--tx2:#5f5f5f;--tx3:#909090;
+        --oro:#f8d481;--oro-borde:#e4b54b;--oro-tx:#6b4e00;--crema:#faf3e0;--crema-borde:#f0e3c2;--error:#e53e3e;--link:#2e6ff2}
+  *{box-sizing:border-box} body{margin:0;background:var(--bg);color:var(--tx);font:14px/1.4 Roboto,system-ui,sans-serif}
+  button,select,input{font:inherit;color:inherit}
+  .oculto{display:none!important}
+  /* campo con etiqueta flotante */
+  .campo{position:relative;flex:1;min-width:0}
+  .campo input,.campo select{width:100%;height:46px;padding:14px 14px 0;border:1px solid var(--borde2);border-radius:10px;background:var(--card);outline:none;appearance:none}
+  .campo select{padding:14px 30px 0 12px;cursor:pointer;background-image:linear-gradient(45deg,transparent 50%,var(--tx3) 50%),linear-gradient(135deg,var(--tx3) 50%,transparent 50%);background-position:calc(100% - 16px) 22px,calc(100% - 11px) 22px;background-size:5px 5px;background-repeat:no-repeat}
+  .campo label{position:absolute;left:13px;top:14px;color:var(--tx3);pointer-events:none;transition:.15s;background:var(--card);padding:0 4px}
+  .campo input:focus,.campo select:focus{border-color:var(--oro-borde)}
+  .campo input:focus+label,.campo input:not(:placeholder-shown)+label,.campo select+label{top:-8px;font-size:11px;color:var(--tx2)}
+  .btn{height:46px;padding:0 18px;border-radius:10px;border:1px solid var(--oro-borde);background:var(--oro);color:var(--oro-tx);font-weight:500;cursor:pointer;white-space:nowrap}
+  .btn:hover{filter:brightness(.97)} .btn:disabled{opacity:.6;cursor:default}
+  .btn-sec{background:var(--card);border-color:var(--borde2);color:var(--tx2)} .btn-sec:hover{background:var(--hover)}
+  /* info tip */
+  .info{position:relative;display:inline-flex;width:16px;height:16px;border-radius:50%;border:1px solid var(--tx3);color:var(--tx3);font-size:10px;align-items:center;justify-content:center;cursor:default;flex:none}
+  .info .tip{display:none;position:absolute;z-index:20;top:22px;right:-6px;width:max-content;max-width:280px;background:var(--tx);color:#fff;border-radius:8px;padding:8px 10px;font-size:12px;line-height:1.4;font-weight:400;box-shadow:0 4px 16px rgba(0,0,0,.18);white-space:normal}
+  .info:hover .tip{display:block}
+  /* login */
+  #login{min-height:100vh;display:flex;align-items:center;justify-content:center;padding:20px}
+  .caja{background:var(--card);border-radius:16px;box-shadow:0 2px 12px rgba(0,0,0,.06);padding:32px;width:100%;max-width:380px;display:flex;flex-direction:column;gap:16px}
+  .caja h1{margin:0;font-size:20px} .msj{font-size:13px;color:var(--tx2);min-height:18px} .msj.error{color:var(--error)}
+  /* app */
+  header{position:sticky;top:0;z-index:10;background:rgba(248,247,245,.92);backdrop-filter:blur(8px);border-bottom:1px solid var(--borde)}
+  .barra{max-width:1400px;margin:0 auto;padding:14px 20px;display:flex;flex-direction:column;gap:12px}
+  .fila{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+  .titulo{display:flex;align-items:center;gap:10px;justify-content:space-between}
+  .titulo h1{margin:0;font-size:18px} .quien{display:flex;align-items:center;gap:10px;color:var(--tx3);font-size:12px}
+  .quien button{background:none;border:none;color:var(--tx2);cursor:pointer;padding:4px 0;text-decoration:underline}
+  .filtros .campo{flex:1 1 150px;max-width:220px}
+  .estado{display:flex;align-items:center;gap:8px;color:var(--tx3);font-size:12px}
+  .punto{width:7px;height:7px;border-radius:50%;background:var(--borde2)} .punto.ok{background:#34a853} .punto.carga{background:var(--oro-borde);animation:lat 1s infinite}
+  @keyframes lat{50%{opacity:.3}}
+  main{max-width:1400px;margin:0 auto;padding:18px 20px 40px}
+  .grilla{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:16px}
+  .tarjeta{background:var(--card);border-radius:12px;box-shadow:0 1px 6px rgba(0,0,0,.06);overflow:hidden;display:flex;flex-direction:column;transition:box-shadow .15s}
+  .tarjeta:hover{box-shadow:0 4px 16px rgba(0,0,0,.1)}
+  .mini{position:relative;aspect-ratio:16/10;background:#1d1d1f;display:flex;align-items:center;justify-content:center}
+  .mini img{width:100%;height:100%;object-fit:contain} .mini .sin{color:#777;font-size:12px}
+  .chips{position:absolute;left:8px;top:8px;display:flex;gap:4px}
+  .chip{background:rgba(0,0,0,.62);color:#fff;font-size:11px;padding:2px 7px;border-radius:20px}
+  .dur{position:absolute;right:8px;bottom:8px}
+  .cuerpo{padding:10px 12px 12px;display:flex;flex-direction:column;gap:6px;flex:1}
+  .toma{display:flex;gap:6px;align-items:flex-start;justify-content:space-between}
+  .toma b{font-weight:500;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+  .meta{color:var(--tx3);font-size:12px;display:flex;gap:6px;flex-wrap:wrap}
+  .persona{background:var(--crema);border:1px solid var(--crema-borde);color:var(--oro-tx);font-size:11px;padding:1px 7px;border-radius:20px}
+  .abrir{margin-top:auto;display:inline-flex;align-items:center;justify-content:center;gap:6px;height:34px;border-radius:8px;border:1px solid var(--borde2);color:var(--tx);text-decoration:none;font-size:13px;font-weight:500}
+  .abrir:hover{background:var(--hover)}
+  .vacio{color:var(--tx3);text-align:center;padding:60px 0}
+  .mas{display:flex;justify-content:center;margin-top:22px}
+</style>
+</head>
+<body>
+<section id="login" class="oculto">
+  <form class="caja" id="f-login">
+    <h1>Banco de tomas</h1>
+    <div class="campo"><input id="email" type="email" placeholder=" " required autocomplete="email"><label for="email">Tu correo</label></div>
+    <button class="btn" id="b-enviar">Enviarme el enlace</button>
+    <div class="msj" id="m-login"></div>
+  </form>
+</section>
+
+<section id="app" class="oculto">
+  <header><div class="barra">
+    <div class="titulo">
+      <h1>Banco de tomas</h1>
+      <div class="quien"><span id="quien"></span><button id="b-salir">Salir</button></div>
+    </div>
+    <div class="fila">
+      <div class="campo"><input id="q" type="search" placeholder=" " autocomplete="off"><label for="q">Buscar una toma</label></div>
+      <span class="info">i<span class="tip">Busca por palabras y por idea: «contando plata» encuentra billetes aunque no diga «plata».</span></span>
+    </div>
+    <div class="fila filtros">
+      <div class="campo"><select id="f-tipo"><option value="">Todos</option><option>Video</option><option>Foto</option></select><label>Tipo</label></div>
+      <div class="campo"><select id="f-ori"><option value="">Todas</option><option>Horizontal</option><option>Vertical</option></select><label>Orientación</label></div>
+      <div class="campo"><select id="f-per"><option value="">Todas</option></select><label>Personas</label></div>
+      <div class="campo"><select id="f-dur"><option value="">Todas</option><option value="0-5">Hasta 5 s</option><option value="5-15">5 a 15 s</option><option value="15-60">15 a 60 s</option><option value="60-">Más de 60 s</option></select><label>Duración</label></div>
+      <div class="campo"><select id="f-car"><option value="">Todas</option></select><label>Carpeta</label></div>
+      <div class="estado"><span class="punto" id="p-sem"></span><span id="t-total"></span>
+        <span class="info">i<span class="tip" id="tip-sem">Búsqueda por idea: cargando el modelo (solo la primera vez).</span></span></div>
+    </div>
+  </div></header>
+  <main>
+    <div class="grilla" id="grilla"></div>
+    <div class="vacio oculto" id="vacio">Sin resultados</div>
+    <div class="mas"><button class="btn btn-sec oculto" id="b-mas">Ver más</button></div>
+  </main>
+</section>
+
+<script type="module">
+import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm';
+const SB_URL = 'https://txvbdbmunovoccoiizno.supabase.co';
+const SB_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InR4dmJkYm11bm92b2Njb2lpem5vIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTUxMjEyNjgsImV4cCI6MjExMDY5NzI2OH0.DVo1f20wfBQkIWyG1oLokNkg3t83ExkWJNlmBQHldQ0';
+const FN = SB_URL + '/functions/v1/stock-buscar?forceFunctionRegion=sa-east-1';  // corre al lado de la base
+const sb = createClient(SB_URL, SB_KEY);
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+let sesion = null, modelo = null, estado = { offset: 0, total: 0 }, pedido = 0, arrancado = false;
+
+async function llamar(body) {
+  const r = await fetch(FN, { method: 'POST', headers: { 'Content-Type': 'application/json', apikey: SB_KEY, Authorization: 'Bearer ' + sesion.access_token }, body: JSON.stringify(body) });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw Object.assign(new Error(j.error || 'Error'), { status: r.status });
+  return j;
+}
+
+// --- login ---
+$('f-login').addEventListener('submit', async (e) => {
+  e.preventDefault(); const m = $('m-login'); m.className = 'msj'; $('b-enviar').disabled = true;
+  const { error } = await sb.auth.signInWithOtp({ email: $('email').value.trim().toLowerCase(),
+    options: { shouldCreateUser: false, emailRedirectTo: location.origin + location.pathname } });
+  $('b-enviar').disabled = false;
+  if (error) { m.className = 'msj error'; m.textContent = /signups|not found|not allowed/i.test(error.message) ? 'Ese correo no tiene acceso.' : /rate|seconds/i.test(error.message) ? 'Espera un momento y vuelve a intentar.' : 'No se pudo enviar el enlace.'; }
+  else m.textContent = 'Listo: revisa tu correo y abre el enlace.';
+});
+$('b-salir').onclick = async () => { await sb.auth.signOut(); location.reload(); };
+
+sb.auth.onAuthStateChange((_ev, s) => { const antes = sesion; sesion = s; if (!!antes !== !!s) mostrar(); });
+const { data } = await sb.auth.getSession(); sesion = data.session; mostrar();
+
+async function mostrar() {
+  $('login').classList.toggle('oculto', !!sesion); $('app').classList.toggle('oculto', !sesion);
+  if (!sesion || arrancado) return; arrancado = true;
+  $('quien').textContent = sesion.user.email;
+  try {
+    const op = await llamar({ accion: 'opciones' });
+    for (const p of op.personas) $('f-per').insertAdjacentHTML('beforeend', `<option value="${esc(p.v)}">${esc(p.v)} (${p.n})</option>`);
+    for (const c of op.carpetas) $('f-car').insertAdjacentHTML('beforeend', `<option value="${esc(c.v)}">${esc(c.v)} (${c.n})</option>`);
+  } catch (e) {
+    if (e.status === 403) { $('grilla').innerHTML = ''; $('vacio').textContent = 'Tu correo no está en la lista de lectores.'; $('vacio').classList.remove('oculto'); return; }
+  }
+  buscar(); cargarModelo();
+}
+
+// --- búsqueda ---
+function filtros() {
+  const [a, b] = $('f-dur').value.split('-');
+  return { tipo: $('f-tipo').value || null, orientacion: $('f-ori').value || null, persona: $('f-per').value || null,
+           carpeta: $('f-car').value || null, dmin: a ? Number(a) : null, dmax: b ? Number(b) : null };
+}
+async function vector(q) {
+  if (!modelo || !q) return null;
+  const out = await modelo('query: ' + q, { pooling: 'mean', normalize: true });
+  return Array.from(out.data, (x) => Math.round(x * 1e6) / 1e6);
+}
+async function buscar(mas = false) {
+  const yo = ++pedido; const q = $('q').value.trim();
+  if (!mas) estado.offset = 0;
+  const vec = await vector(q).catch(() => null);
+  let r; try { r = await llamar({ q, vec, filtros: filtros(), offset: estado.offset }); }
+  catch (e) { if (e.status === 401) { await sb.auth.signOut(); location.reload(); } return; }
+  if (yo !== pedido) return;
+  estado.total = r.total;
+  if (!mas) $('grilla').innerHTML = '';
+  $('grilla').insertAdjacentHTML('beforeend', r.filas.map(tarjeta).join(''));
+  estado.offset += r.filas.length;
+  $('t-total').textContent = r.total.toLocaleString('es') + (r.total === 1 ? ' toma' : ' tomas');
+  $('vacio').classList.toggle('oculto', r.total > 0); $('vacio').textContent = 'Sin resultados';
+  $('b-mas').classList.toggle('oculto', estado.offset >= r.total);
+}
+const dur = (s) => s == null ? '' : s < 60 ? Math.round(s) + ' s' : Math.floor(s / 60) + ':' + String(Math.round(s % 60)).padStart(2, '0');
+function tarjeta(t) {
+  const chips = [t.tipo, t.orientacion === 'Vertical' ? 'Vertical' : '', t.parte ? 'Parte ' + t.parte : ''].filter(Boolean);
+  return `<article class="tarjeta">
+    <div class="mini">${t.miniatura ? `<img loading="lazy" src="${esc(t.miniatura)}" alt="">` : '<span class="sin">Sin miniatura</span>'}
+      <div class="chips">${chips.map((c) => `<span class="chip">${esc(c)}</span>`).join('')}</div>
+      ${t.tipo === 'Video' && t.duracion_s != null ? `<span class="chip dur">${dur(t.duracion_s)}</span>` : ''}</div>
+    <div class="cuerpo">
+      <div class="toma"><b>${esc(t.toma)}</b>${t.descripcion ? `<span class="info">i<span class="tip">${esc(t.descripcion)}</span></span>` : ''}</div>
+      <div class="meta">${(t.personas || []).map((p) => `<span class="persona">${esc(p)}</span>`).join('')}
+        ${t.fecha_grabacion ? `<span>${esc(String(t.fecha_grabacion).slice(0, 10).split('-').reverse().join('/'))}</span>` : ''}
+        ${t.carpeta ? `<span>· ${esc(t.carpeta)}</span>` : ''}</div>
+      <a class="abrir" href="${esc(t.link_frame)}" target="_blank" rel="noopener">Abrir en Frame ↗</a>
+    </div></article>`;
+}
+let espera; $('q').addEventListener('input', () => { clearTimeout(espera); espera = setTimeout(() => buscar(), 350); });
+for (const id of ['f-tipo', 'f-ori', 'f-per', 'f-dur', 'f-car']) $(id).addEventListener('change', () => buscar());
+$('b-mas').onclick = () => buscar(true);
+
+// --- modelo de significado en el navegador (multilingual-e5-small, gratis, se guarda en caché) ---
+async function cargarModelo() {
+  $('p-sem').className = 'punto carga';
+  try {
+    const { pipeline } = await import('https://cdn.jsdelivr.net/npm/@huggingface/transformers@3/+esm');
+    modelo = await pipeline('feature-extraction', 'Xenova/multilingual-e5-small', { dtype: 'q8' });
+    $('p-sem').className = 'punto ok'; $('tip-sem').textContent = 'Búsqueda por idea activa.';
+    if ($('q').value.trim()) buscar();
+  } catch (e) {
+    console.error(e); $('p-sem').className = 'punto'; $('tip-sem').textContent = 'Búsqueda por idea no disponible: solo por palabras.';
+  }
+}
+</script>
+</body>
+</html>
