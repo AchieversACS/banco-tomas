@@ -27,8 +27,8 @@
   .info{position:relative;display:inline-flex;width:16px;height:16px;border-radius:50%;border:1px solid var(--tx3);color:var(--tx3);font-size:10px;align-items:center;justify-content:center;cursor:default;flex:none}
   .info .tip{display:none;position:absolute;z-index:20;top:22px;right:-6px;width:max-content;max-width:280px;background:var(--tx);color:#fff;border-radius:8px;padding:8px 10px;font-size:12px;line-height:1.4;font-weight:400;box-shadow:0 4px 16px rgba(0,0,0,.18);white-space:normal}
   .info:hover .tip{display:block}
-  /* login */
-  #login,#consent{min-height:100vh;display:flex;align-items:center;justify-content:center;padding:20px}
+  /* sin clave */
+  #sin-clave{min-height:100vh;display:flex;align-items:center;justify-content:center;padding:20px}
   .caja{background:var(--card);border-radius:16px;box-shadow:0 2px 12px rgba(0,0,0,.06);padding:32px;width:100%;max-width:380px;display:flex;flex-direction:column;gap:16px}
   .caja h1{margin:0;font-size:20px} .msj{font-size:13px;color:var(--tx2);min-height:18px} .msj.error{color:var(--error)}
   /* app */
@@ -36,8 +36,7 @@
   .barra{max-width:1400px;margin:0 auto;padding:14px 20px;display:flex;flex-direction:column;gap:12px}
   .fila{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
   .titulo{display:flex;align-items:center;gap:10px;justify-content:space-between}
-  .titulo h1{margin:0;font-size:18px} .quien{display:flex;align-items:center;gap:10px;color:var(--tx3);font-size:12px}
-  .quien button{background:none;border:none;color:var(--tx2);cursor:pointer;padding:4px 0;text-decoration:underline}
+  .titulo h1{margin:0;font-size:18px}
   .filtros .campo{flex:1 1 150px;max-width:220px}
   .estado{display:flex;align-items:center;gap:8px;color:var(--tx3);font-size:12px}
   .punto{width:7px;height:7px;border-radius:50%;background:var(--borde2)} .punto.ok{background:#34a853} .punto.carga{background:var(--oro-borde);animation:lat 1s infinite}
@@ -63,31 +62,14 @@
 </style>
 </head>
 <body>
-<section id="login" class="oculto">
-  <form class="caja" id="f-login">
-    <h1>Banco de tomas</h1>
-    <div class="campo"><input id="email" type="email" placeholder=" " required autocomplete="email"><label for="email">Tu correo</label></div>
-    <div class="campo oculto" id="c-codigo"><input id="codigo" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" placeholder=" " autocomplete="one-time-code"><label for="codigo">Código de 6 dígitos</label></div>
-    <button class="btn" id="b-enviar">Enviarme un código</button>
-    <button type="button" class="btn btn-sec oculto" id="b-otro">Usar otro correo</button>
-    <div class="msj" id="m-login"></div>
-  </form>
-</section>
-
-<section id="consent" class="oculto">
-  <div class="caja">
-    <h1>Conectar Claude</h1>
-    <div class="msj" id="c-texto">Cargando…</div>
-    <div class="fila"><button class="btn" id="b-permitir" disabled>Permitir</button><button class="btn btn-sec" id="b-cancelar" disabled>Cancelar</button></div>
-    <div class="msj" id="m-consent"></div>
-  </div>
+<section id="sin-clave" class="oculto">
+  <div class="caja"><h1>Banco de tomas</h1><div class="msj error" id="m-clave">Falta la clave en el link.</div></div>
 </section>
 
 <section id="app" class="oculto">
   <header><div class="barra">
     <div class="titulo">
       <h1>Banco de tomas</h1>
-      <div class="quien"><span id="quien"></span><button id="b-salir">Salir</button></div>
     </div>
     <div class="fila">
       <div class="campo"><input id="q" type="search" placeholder=" " autocomplete="off"><label for="q">Buscar una toma</label></div>
@@ -113,99 +95,38 @@
 <script type="module">
 const SB_URL = 'https://txvbdbmunovoccoiizno.supabase.co';
 const FN = SB_URL + '/functions/v1/stock-buscar?forceFunctionRegion=sa-east-1';  // corre al lado de la base
-const LOGIN = SB_URL + '/functions/v1/stock-login';  // login propio del banco: código al correo, sin cuentas del portal
-const MCP = SB_URL + '/functions/v1/stock-mcp';  // conector de Claude: esta página hace de pantalla de consentimiento
-const REGION = '?forceFunctionRegion=sa-east-1';
-const CONECTOR = new URLSearchParams(location.search).get('conector');
+// Sin cuentas: la clave va en el link (#k=<clave>). El fragmento no viaja al servidor de la página ni queda en sus logs.
+const CLAVE = new URLSearchParams(location.hash.slice(1)).get('k') || '';
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
-let sesion = null, modelo = null, estado = { offset: 0, total: 0 }, pedido = 0, arrancado = false;
+let modelo = null, estado = { offset: 0, total: 0 }, pedido = 0;
 
 async function llamar(body) {
-  const r = await fetch(FN, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + sesion.token }, body: JSON.stringify(body) });
+  const r = await fetch(FN, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + CLAVE }, body: JSON.stringify(body) });
   const j = await r.json().catch(() => ({}));
   if (!r.ok) throw Object.assign(new Error(j.error || 'Error'), { status: r.status });
   return j;
 }
 
-// --- login (código de 6 dígitos al correo) ---
-const CLAVE = 'banco_sesion';
-const post = (ruta, body, token) => fetch(LOGIN + ruta + REGION, { method: 'POST', headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: 'Bearer ' + token } : {}) }, body: JSON.stringify(body || {}) })
-  .then(async (r) => ({ ok: r.ok, status: r.status, j: await r.json().catch(() => ({})) }));
-let paso = 'correo';
-function pasoCodigo(si) {
-  paso = si ? 'codigo' : 'correo';
-  $('c-codigo').classList.toggle('oculto', !si); $('b-otro').classList.toggle('oculto', !si); $('email').readOnly = si;
-  $('b-enviar').textContent = si ? 'Entrar' : 'Enviarme un código';
-  if (si) { $('codigo').value = ''; $('codigo').focus(); }
-}
-$('b-otro').onclick = () => { pasoCodigo(false); $('m-login').textContent = ''; $('email').focus(); };
-$('f-login').addEventListener('submit', async (e) => {
-  e.preventDefault(); const m = $('m-login'); m.className = 'msj'; $('b-enviar').disabled = true;
-  const email = $('email').value.trim().toLowerCase();
-  try {
-    if (paso === 'correo') {
-      const r = await post('/enviar', { email });
-      if (r.ok) { pasoCodigo(true); m.textContent = r.j.mensaje || 'Si tu correo está autorizado, te llegó un código.'; }
-      else { m.className = 'msj error'; m.textContent = r.j.error || 'No se pudo enviar el código.'; }
-    } else {
-      const r = await post('/entrar', { email, codigo: $('codigo').value.trim() });
-      if (r.ok && r.j.token) { localStorage.setItem(CLAVE, JSON.stringify({ token: r.j.token, email: r.j.email })); sesion = { token: r.j.token, email: r.j.email }; mostrar(); }
-      else { m.className = 'msj error'; m.textContent = r.j.error || 'Código incorrecto o vencido.'; if (/pide/i.test(r.j.error || '')) pasoCodigo(false); }
-    }
-  } catch { m.className = 'msj error'; m.textContent = 'Sin conexión. Prueba de nuevo.'; }
-  $('b-enviar').disabled = false;
-});
-async function salir() { const t = sesion?.token; localStorage.removeItem(CLAVE); sesion = null; if (t) await post('/salir', {}, t).catch(() => {}); location.reload(); }
-$('b-salir').onclick = salir;
-
-try { sesion = JSON.parse(localStorage.getItem(CLAVE) || 'null'); } catch { sesion = null; }
-if (sesion?.token) {  // confirma que la sesión sigue viva y el correo sigue autorizado (y la renueva)
-  const r = await post('/yo', {}, sesion.token).catch(() => null);
-  if (r && r.status === 401) { localStorage.removeItem(CLAVE); sesion = null; }
-  else if (r?.ok) sesion.email = r.j.email;
-}
-mostrar();
-
-// --- consentimiento del conector de Claude ---
-async function decidir(accion) {
-  const m = $('m-consent'); m.className = 'msj'; $('b-permitir').disabled = $('b-cancelar').disabled = true;
-  const r = await fetch(MCP + '/' + accion + REGION, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + sesion.token }, body: JSON.stringify({ id: CONECTOR }) });
-  const j = await r.json().catch(() => ({}));
-  if (r.ok && j.redirect) { m.textContent = accion === 'aprobar' ? 'Listo: volviendo a Claude…' : 'Cancelado.'; location.href = j.redirect; return; }
-  m.className = 'msj error'; m.textContent = j.error || 'No se pudo completar.';
-}
-$('b-permitir').onclick = () => decidir('aprobar');
-$('b-cancelar').onclick = () => decidir('denegar');
-async function consentir() {
-  $('consent').classList.remove('oculto');
-  const r = await fetch(MCP + '/pedido' + REGION, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: CONECTOR }) });
-  const j = await r.json().catch(() => ({}));
-  if (!r.ok) { $('c-texto').className = 'msj error'; $('c-texto').textContent = j.error || 'El pedido no es válido.'; return; }
-  $('c-texto').textContent = `«${j.cliente}» podrá buscar tomas con tu cuenta (${sesion.email}), solo lectura.`;
-  $('b-permitir').disabled = $('b-cancelar').disabled = false;
+function sinClave(texto) {
+  $('app').classList.add('oculto'); $('sin-clave').classList.remove('oculto'); $('m-clave').textContent = texto;
 }
 
-async function mostrar() {
-  if (CONECTOR) {
-    $('app').classList.add('oculto'); $('login').classList.toggle('oculto', !!sesion);
-    if (!sesion) { $('m-login').textContent = 'Inicia sesión para conectar Claude.'; return; }
-    if (arrancado) return; arrancado = true; $('login').classList.add('oculto'); return consentir();
-  }
-  $('login').classList.toggle('oculto', !!sesion); $('app').classList.toggle('oculto', !sesion);
-  if (!sesion || arrancado) return; arrancado = true;
-  $('quien').textContent = sesion.email;
+async function arrancar() {
+  if (!CLAVE) return sinClave('Falta la clave en el link.');
   try {
     const op = await llamar({ accion: 'opciones' });
+    $('app').classList.remove('oculto');
     for (const p of op.personas) $('f-per').insertAdjacentHTML('beforeend', `<option value="${esc(p.v)}">${esc(p.v)} (${p.n})</option>`);
     for (const c of op.carpetas) $('f-car').insertAdjacentHTML('beforeend', `<option value="${esc(c.v)}">${esc(c.v)} (${c.n})</option>`);
   } catch (e) {
-    if (e.status === 401) { localStorage.removeItem(CLAVE); location.reload(); return; }
-    if (e.status === 403) { $('grilla').innerHTML = ''; $('vacio').textContent = 'Tu correo no está en la lista de lectores.'; $('vacio').classList.remove('oculto'); return; }
+    return sinClave(e.status === 401 ? 'La clave del link no es válida.' : 'No se pudo conectar. Recarga la página.');
   }
   buscar(); cargarModelo();
 }
+addEventListener('hashchange', () => location.reload());
+arrancar();
 
 // --- búsqueda ---
 function filtros() {
@@ -223,7 +144,7 @@ async function buscar(mas = false) {
   if (!mas) estado.offset = 0;
   const vec = await vector(q).catch(() => null);
   let r; try { r = await llamar({ q, vec, filtros: filtros(), offset: estado.offset }); }
-  catch (e) { if (e.status === 401) { localStorage.removeItem(CLAVE); location.reload(); } return; }
+  catch (e) { if (e.status === 401) sinClave('La clave del link no es válida.'); return; }
   if (yo !== pedido) return;
   estado.total = r.total;
   if (!mas) $('grilla').innerHTML = '';
