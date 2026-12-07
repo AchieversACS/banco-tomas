@@ -67,7 +67,9 @@
   <form class="caja" id="f-login">
     <h1>Banco de tomas</h1>
     <div class="campo"><input id="email" type="email" placeholder=" " required autocomplete="email"><label for="email">Tu correo</label></div>
-    <button class="btn" id="b-enviar">Enviarme el enlace</button>
+    <div class="campo oculto" id="c-codigo"><input id="codigo" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" placeholder=" " autocomplete="one-time-code"><label for="codigo">Código de 6 dígitos</label></div>
+    <button class="btn" id="b-enviar">Enviarme un código</button>
+    <button type="button" class="btn btn-sec oculto" id="b-otro">Usar otro correo</button>
     <div class="msj" id="m-login"></div>
   </form>
 </section>
@@ -109,11 +111,9 @@
 </section>
 
 <script type="module">
-import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm';
 const SB_URL = 'https://txvbdbmunovoccoiizno.supabase.co';
-const SB_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InR4dmJkYm11bm92b2Njb2lpem5vIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTUxMjEyNjgsImV4cCI6MjExMDY5NzI2OH0.DVo1f20wfBQkIWyG1oLokNkg3t83ExkWJNlmBQHldQ0';
 const FN = SB_URL + '/functions/v1/stock-buscar?forceFunctionRegion=sa-east-1';  // corre al lado de la base
-const sb = createClient(SB_URL, SB_KEY);
+const LOGIN = SB_URL + '/functions/v1/stock-login';  // login propio del banco: código al correo, sin cuentas del portal
 const MCP = SB_URL + '/functions/v1/stock-mcp';  // conector de Claude: esta página hace de pantalla de consentimiento
 const REGION = '?forceFunctionRegion=sa-east-1';
 const CONECTOR = new URLSearchParams(location.search).get('conector');
@@ -123,30 +123,55 @@ const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '
 let sesion = null, modelo = null, estado = { offset: 0, total: 0 }, pedido = 0, arrancado = false;
 
 async function llamar(body) {
-  const r = await fetch(FN, { method: 'POST', headers: { 'Content-Type': 'application/json', apikey: SB_KEY, Authorization: 'Bearer ' + sesion.access_token }, body: JSON.stringify(body) });
+  const r = await fetch(FN, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + sesion.token }, body: JSON.stringify(body) });
   const j = await r.json().catch(() => ({}));
   if (!r.ok) throw Object.assign(new Error(j.error || 'Error'), { status: r.status });
   return j;
 }
 
-// --- login ---
+// --- login (código de 6 dígitos al correo) ---
+const CLAVE = 'banco_sesion';
+const post = (ruta, body, token) => fetch(LOGIN + ruta + REGION, { method: 'POST', headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: 'Bearer ' + token } : {}) }, body: JSON.stringify(body || {}) })
+  .then(async (r) => ({ ok: r.ok, status: r.status, j: await r.json().catch(() => ({})) }));
+let paso = 'correo';
+function pasoCodigo(si) {
+  paso = si ? 'codigo' : 'correo';
+  $('c-codigo').classList.toggle('oculto', !si); $('b-otro').classList.toggle('oculto', !si); $('email').readOnly = si;
+  $('b-enviar').textContent = si ? 'Entrar' : 'Enviarme un código';
+  if (si) { $('codigo').value = ''; $('codigo').focus(); }
+}
+$('b-otro').onclick = () => { pasoCodigo(false); $('m-login').textContent = ''; $('email').focus(); };
 $('f-login').addEventListener('submit', async (e) => {
   e.preventDefault(); const m = $('m-login'); m.className = 'msj'; $('b-enviar').disabled = true;
-  const { error } = await sb.auth.signInWithOtp({ email: $('email').value.trim().toLowerCase(),
-    options: { shouldCreateUser: false, emailRedirectTo: location.origin + location.pathname + (CONECTOR ? '?conector=' + encodeURIComponent(CONECTOR) : '') } });
+  const email = $('email').value.trim().toLowerCase();
+  try {
+    if (paso === 'correo') {
+      const r = await post('/enviar', { email });
+      if (r.ok) { pasoCodigo(true); m.textContent = r.j.mensaje || 'Si tu correo está autorizado, te llegó un código.'; }
+      else { m.className = 'msj error'; m.textContent = r.j.error || 'No se pudo enviar el código.'; }
+    } else {
+      const r = await post('/entrar', { email, codigo: $('codigo').value.trim() });
+      if (r.ok && r.j.token) { localStorage.setItem(CLAVE, JSON.stringify({ token: r.j.token, email: r.j.email })); sesion = { token: r.j.token, email: r.j.email }; mostrar(); }
+      else { m.className = 'msj error'; m.textContent = r.j.error || 'Código incorrecto o vencido.'; if (/pide/i.test(r.j.error || '')) pasoCodigo(false); }
+    }
+  } catch { m.className = 'msj error'; m.textContent = 'Sin conexión. Prueba de nuevo.'; }
   $('b-enviar').disabled = false;
-  if (error) { m.className = 'msj error'; m.textContent = /signups|not found|not allowed/i.test(error.message) ? 'Ese correo no tiene acceso.' : /rate|seconds/i.test(error.message) ? 'Espera un momento y vuelve a intentar.' : 'No se pudo enviar el enlace.'; }
-  else m.textContent = 'Listo: revisa tu correo y abre el enlace.';
 });
-$('b-salir').onclick = async () => { await sb.auth.signOut({ scope: 'local' }); location.reload(); };
+async function salir() { const t = sesion?.token; localStorage.removeItem(CLAVE); sesion = null; if (t) await post('/salir', {}, t).catch(() => {}); location.reload(); }
+$('b-salir').onclick = salir;
 
-sb.auth.onAuthStateChange((_ev, s) => { const antes = sesion; sesion = s; if (!!antes !== !!s) mostrar(); });
-const { data } = await sb.auth.getSession(); sesion = data.session; mostrar();
+try { sesion = JSON.parse(localStorage.getItem(CLAVE) || 'null'); } catch { sesion = null; }
+if (sesion?.token) {  // confirma que la sesión sigue viva y el correo sigue autorizado (y la renueva)
+  const r = await post('/yo', {}, sesion.token).catch(() => null);
+  if (r && r.status === 401) { localStorage.removeItem(CLAVE); sesion = null; }
+  else if (r?.ok) sesion.email = r.j.email;
+}
+mostrar();
 
 // --- consentimiento del conector de Claude ---
 async function decidir(accion) {
   const m = $('m-consent'); m.className = 'msj'; $('b-permitir').disabled = $('b-cancelar').disabled = true;
-  const r = await fetch(MCP + '/' + accion + REGION, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + sesion.access_token }, body: JSON.stringify({ id: CONECTOR }) });
+  const r = await fetch(MCP + '/' + accion + REGION, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + sesion.token }, body: JSON.stringify({ id: CONECTOR }) });
   const j = await r.json().catch(() => ({}));
   if (r.ok && j.redirect) { m.textContent = accion === 'aprobar' ? 'Listo: volviendo a Claude…' : 'Cancelado.'; location.href = j.redirect; return; }
   m.className = 'msj error'; m.textContent = j.error || 'No se pudo completar.';
@@ -158,7 +183,7 @@ async function consentir() {
   const r = await fetch(MCP + '/pedido' + REGION, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: CONECTOR }) });
   const j = await r.json().catch(() => ({}));
   if (!r.ok) { $('c-texto').className = 'msj error'; $('c-texto').textContent = j.error || 'El pedido no es válido.'; return; }
-  $('c-texto').textContent = `«${j.cliente}» podrá buscar tomas con tu cuenta (${sesion.user.email}), solo lectura.`;
+  $('c-texto').textContent = `«${j.cliente}» podrá buscar tomas con tu cuenta (${sesion.email}), solo lectura.`;
   $('b-permitir').disabled = $('b-cancelar').disabled = false;
 }
 
@@ -170,12 +195,13 @@ async function mostrar() {
   }
   $('login').classList.toggle('oculto', !!sesion); $('app').classList.toggle('oculto', !sesion);
   if (!sesion || arrancado) return; arrancado = true;
-  $('quien').textContent = sesion.user.email;
+  $('quien').textContent = sesion.email;
   try {
     const op = await llamar({ accion: 'opciones' });
     for (const p of op.personas) $('f-per').insertAdjacentHTML('beforeend', `<option value="${esc(p.v)}">${esc(p.v)} (${p.n})</option>`);
     for (const c of op.carpetas) $('f-car').insertAdjacentHTML('beforeend', `<option value="${esc(c.v)}">${esc(c.v)} (${c.n})</option>`);
   } catch (e) {
+    if (e.status === 401) { localStorage.removeItem(CLAVE); location.reload(); return; }
     if (e.status === 403) { $('grilla').innerHTML = ''; $('vacio').textContent = 'Tu correo no está en la lista de lectores.'; $('vacio').classList.remove('oculto'); return; }
   }
   buscar(); cargarModelo();
@@ -197,7 +223,7 @@ async function buscar(mas = false) {
   if (!mas) estado.offset = 0;
   const vec = await vector(q).catch(() => null);
   let r; try { r = await llamar({ q, vec, filtros: filtros(), offset: estado.offset }); }
-  catch (e) { if (e.status === 401) { await sb.auth.signOut({ scope: 'local' }); location.reload(); } return; }
+  catch (e) { if (e.status === 401) { localStorage.removeItem(CLAVE); location.reload(); } return; }
   if (yo !== pedido) return;
   estado.total = r.total;
   if (!mas) $('grilla').innerHTML = '';
