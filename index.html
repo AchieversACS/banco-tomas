@@ -28,7 +28,7 @@
   .info .tip{display:none;position:absolute;z-index:20;top:22px;right:-6px;width:max-content;max-width:280px;background:var(--tx);color:#fff;border-radius:8px;padding:8px 10px;font-size:12px;line-height:1.4;font-weight:400;box-shadow:0 4px 16px rgba(0,0,0,.18);white-space:normal}
   .info:hover .tip{display:block}
   /* login */
-  #login{min-height:100vh;display:flex;align-items:center;justify-content:center;padding:20px}
+  #login,#consent{min-height:100vh;display:flex;align-items:center;justify-content:center;padding:20px}
   .caja{background:var(--card);border-radius:16px;box-shadow:0 2px 12px rgba(0,0,0,.06);padding:32px;width:100%;max-width:380px;display:flex;flex-direction:column;gap:16px}
   .caja h1{margin:0;font-size:20px} .msj{font-size:13px;color:var(--tx2);min-height:18px} .msj.error{color:var(--error)}
   /* app */
@@ -72,6 +72,15 @@
   </form>
 </section>
 
+<section id="consent" class="oculto">
+  <div class="caja">
+    <h1>Conectar Claude</h1>
+    <div class="msj" id="c-texto">Cargando…</div>
+    <div class="fila"><button class="btn" id="b-permitir" disabled>Permitir</button><button class="btn btn-sec" id="b-cancelar" disabled>Cancelar</button></div>
+    <div class="msj" id="m-consent"></div>
+  </div>
+</section>
+
 <section id="app" class="oculto">
   <header><div class="barra">
     <div class="titulo">
@@ -105,6 +114,9 @@ const SB_URL = 'https://txvbdbmunovoccoiizno.supabase.co';
 const SB_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InR4dmJkYm11bm92b2Njb2lpem5vIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTUxMjEyNjgsImV4cCI6MjExMDY5NzI2OH0.DVo1f20wfBQkIWyG1oLokNkg3t83ExkWJNlmBQHldQ0';
 const FN = SB_URL + '/functions/v1/stock-buscar?forceFunctionRegion=sa-east-1';  // corre al lado de la base
 const sb = createClient(SB_URL, SB_KEY);
+const MCP = SB_URL + '/functions/v1/stock-mcp';  // conector de Claude: esta página hace de pantalla de consentimiento
+const REGION = '?forceFunctionRegion=sa-east-1';
+const CONECTOR = new URLSearchParams(location.search).get('conector');
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
@@ -121,17 +133,41 @@ async function llamar(body) {
 $('f-login').addEventListener('submit', async (e) => {
   e.preventDefault(); const m = $('m-login'); m.className = 'msj'; $('b-enviar').disabled = true;
   const { error } = await sb.auth.signInWithOtp({ email: $('email').value.trim().toLowerCase(),
-    options: { shouldCreateUser: false, emailRedirectTo: location.origin + location.pathname } });
+    options: { shouldCreateUser: false, emailRedirectTo: location.origin + location.pathname + (CONECTOR ? '?conector=' + encodeURIComponent(CONECTOR) : '') } });
   $('b-enviar').disabled = false;
   if (error) { m.className = 'msj error'; m.textContent = /signups|not found|not allowed/i.test(error.message) ? 'Ese correo no tiene acceso.' : /rate|seconds/i.test(error.message) ? 'Espera un momento y vuelve a intentar.' : 'No se pudo enviar el enlace.'; }
   else m.textContent = 'Listo: revisa tu correo y abre el enlace.';
 });
-$('b-salir').onclick = async () => { await sb.auth.signOut(); location.reload(); };
+$('b-salir').onclick = async () => { await sb.auth.signOut({ scope: 'local' }); location.reload(); };
 
 sb.auth.onAuthStateChange((_ev, s) => { const antes = sesion; sesion = s; if (!!antes !== !!s) mostrar(); });
 const { data } = await sb.auth.getSession(); sesion = data.session; mostrar();
 
+// --- consentimiento del conector de Claude ---
+async function decidir(accion) {
+  const m = $('m-consent'); m.className = 'msj'; $('b-permitir').disabled = $('b-cancelar').disabled = true;
+  const r = await fetch(MCP + '/' + accion + REGION, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + sesion.access_token }, body: JSON.stringify({ id: CONECTOR }) });
+  const j = await r.json().catch(() => ({}));
+  if (r.ok && j.redirect) { m.textContent = accion === 'aprobar' ? 'Listo: volviendo a Claude…' : 'Cancelado.'; location.href = j.redirect; return; }
+  m.className = 'msj error'; m.textContent = j.error || 'No se pudo completar.';
+}
+$('b-permitir').onclick = () => decidir('aprobar');
+$('b-cancelar').onclick = () => decidir('denegar');
+async function consentir() {
+  $('consent').classList.remove('oculto');
+  const r = await fetch(MCP + '/pedido' + REGION, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: CONECTOR }) });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) { $('c-texto').className = 'msj error'; $('c-texto').textContent = j.error || 'El pedido no es válido.'; return; }
+  $('c-texto').textContent = `«${j.cliente}» podrá buscar tomas con tu cuenta (${sesion.user.email}), solo lectura.`;
+  $('b-permitir').disabled = $('b-cancelar').disabled = false;
+}
+
 async function mostrar() {
+  if (CONECTOR) {
+    $('app').classList.add('oculto'); $('login').classList.toggle('oculto', !!sesion);
+    if (!sesion) { $('m-login').textContent = 'Inicia sesión para conectar Claude.'; return; }
+    if (arrancado) return; arrancado = true; $('login').classList.add('oculto'); return consentir();
+  }
   $('login').classList.toggle('oculto', !!sesion); $('app').classList.toggle('oculto', !sesion);
   if (!sesion || arrancado) return; arrancado = true;
   $('quien').textContent = sesion.user.email;
@@ -161,7 +197,7 @@ async function buscar(mas = false) {
   if (!mas) estado.offset = 0;
   const vec = await vector(q).catch(() => null);
   let r; try { r = await llamar({ q, vec, filtros: filtros(), offset: estado.offset }); }
-  catch (e) { if (e.status === 401) { await sb.auth.signOut(); location.reload(); } return; }
+  catch (e) { if (e.status === 401) { await sb.auth.signOut({ scope: 'local' }); location.reload(); } return; }
   if (yo !== pedido) return;
   estado.total = r.total;
   if (!mas) $('grilla').innerHTML = '';
